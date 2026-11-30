@@ -1,12 +1,14 @@
 # 1c-codex-skills
 
 Скиллы для [Claude Code](https://claude.com/claude-code), в которых Claude поручает работу по 1С:Предприятие
-[Codex CLI](https://github.com/openai/codex), а затем проверяет его результат по коду и фактам.
+[Codex CLI](https://github.com/openai/codex) или DeepSeek Harness, а затем проверяет результат по коду и фактам.
 
 | Скилл | Что делает |
 |---|---|
 | [`codex-test-1c`](skills/codex-test-1c/SKILL.md) | Функциональное тестирование: Codex сам гоняет сценарии в тест-клиенте 1С через MCP-сервер **1c-testpilot** и пишет отчёт ✅ / ⛔ / ⚠️ |
 | [`codex-review-1c`](skills/codex-review-1c/SKILL.md) | Код-ревью правок: Codex только читает исходники и возвращает находки по критичности. Сам выбирает режим: **edt** — объекты прямо в проекте 1C:EDT по путям из дерева EDT; **offline** — выгрузка Конфигуратора без git (копия файлов, диффы с бэкапом, `context.md`) |
+| [`deepseek-test-1c`](skills/deepseek-test-1c/SKILL.md) | То же тестирование, исполнитель — **DeepSeek Harness** в headless-режиме (вход по DeepSeek-аккаунту, API-ключ не нужен): сам подключает **1c-testpilot** и пишет отчёт ✅ / ⛔ / ⚠️ |
+| [`deepseek-review-1c`](skills/deepseek-review-1c/SKILL.md) | Код-ревью правок силами DeepSeek: песочница **read-only** (читает любые файлы, писать не может), материал — diff из **git** (коммит, диапазон, незакоммиченные правки) или файлы целиком + `context.md` |
 | [`ibcmd-1c`](skills/ibcmd-1c/SKILL.md) | Загрузка и выгрузка через **ibcmd** без Конфигуратора: частичный или полный импорт из XML-выгрузки в базу + обновление конфигурации БД, выгрузка базы или отдельных объектов в XML, создание базы из `.dt`/`.cf`, резервная копия `.cf`/`.cfe` и контроль результата. Codex не нужен |
 | [`1c-mcp-toolkit-gotchas`](skills/1c-mcp-toolkit-gotchas/SKILL.md) | Работа с [1c-mcp-toolkit](https://github.com/ROCTUP/1c-mcp-toolkit) (`mcp__1c-*`, REST `/api/*`): падение подключения после перезапуска клиента, таймауты, защита «Записать» в `execute_code`, анонимизация, ошибки запросов, чек-лист. Codex не нужен |
 
@@ -28,6 +30,9 @@
 - Для `codex-review-1c`:
   - режим **edt** — [Node.js](https://nodejs.org/) в PATH (резолвер путей дерева EDT);
   - режим **offline** — `git` в PATH (только для `git diff --no-index`, репозиторий не нужен).
+- Для `deepseek-test-1c` и `deepseek-review-1c`: десктоп-приложение **DeepSeek Harness** (проверено на 44.7) с выполненным
+  входом в DeepSeek-аккаунт; его CLI `dsh` поставляется вместе с приложением. Codex не нужен. Для тестирования —
+  те же 1С и 1c-testpilot, что для `codex-test-1c`; для ревью — `git` в PATH.
 - Для `ibcmd-1c`: платформа 1С 8.3.14+ с `ibcmd.exe` (входит в установку платформы), Codex не нужен.
 
 ## Установка
@@ -39,12 +44,15 @@
 ```powershell
 Copy-Item -Recurse skills\codex-test-1c        "$env:USERPROFILE\.claude\skills\codex-test-1c"
 Copy-Item -Recurse skills\codex-review-1c      "$env:USERPROFILE\.claude\skills\codex-review-1c"
+Copy-Item -Recurse skills\deepseek-test-1c     "$env:USERPROFILE\.claude\skills\deepseek-test-1c"
+Copy-Item -Recurse skills\deepseek-review-1c   "$env:USERPROFILE\.claude\skills\deepseek-review-1c"
 Copy-Item -Recurse skills\ibcmd-1c             "$env:USERPROFILE\.claude\skills\ibcmd-1c"
 Copy-Item -Recurse skills\1c-mcp-toolkit-gotchas "$env:USERPROFILE\.claude\skills\1c-mcp-toolkit-gotchas"
 # или в проект: <проект>\.claude\skills\<скилл>
 ```
 
-Вызов: `/codex-test-1c <промт.md>` («протестируй кодексом»), `/codex-review-1c <EDT-путь, файл или объект>` («сделай ревью кодексом»), `/ibcmd-1c load|export …` («загрузи в базу», «выгрузи исходники»).
+Вызов: `/codex-test-1c <промт.md>` («протестируй кодексом»), `/codex-review-1c <EDT-путь, файл или объект>` («сделай ревью кодексом»),
+`/deepseek-test-1c <промт.md>` («протестируй дипсиком»), `/deepseek-review-1c <коммит | A..B | пути>` («ревью дипсиком»), `/ibcmd-1c load|export …` («загрузи в базу», «выгрузи исходники»).
 
 > **Переименование.** Скилл `codex-review-offline` объединён с режимом EDT и называется теперь `codex-review-1c`.
 > Если ставили старый — удалите `…\.claude\skills\codex-review-offline` и скопируйте новый каталог.
@@ -142,6 +150,35 @@ powershell -NoProfile -ExecutionPolicy Bypass -File skills\codex-review-1c\scrip
 
 > `.ps1` хранятся в UTF-8 с BOM: Windows PowerShell 5.1 читает файлы без BOM как ANSI и ломает кириллицу.
 
+## deepseek-test-1c и deepseek-review-1c — то же силами DeepSeek
+
+Исполнитель — CLI десктоп-приложения DeepSeek Harness
+(`%LOCALAPPDATA%\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd`) в режиме `--profile headless`,
+аналог `codex exec`. Раннеры ничего не меняют в профилях пользователя: на каждый запуск пишут в рабочий каталог
+патч-оверлей (`--patch`), который включает вход по DeepSeek-аккаунту (в headless он выключен), выбирает модель
+(`deepseek-flash` по умолчанию, `deepseek-v4-pro`) и — для тестирования — подключает 1c-testpilot как MCP-сервер.
+
+```powershell
+# тестирование: проверка входа и связи с testpilot (~15 с), затем полный прогон отдельным процессом
+powershell -NoProfile -ExecutionPolicy Bypass -File skills\deepseek-test-1c\scripts\run-deepseek-test.ps1 -WorkDir "C:\Temp\ds-test\probe" -Probe
+$p = Start-Process powershell.exe -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',
+  'skills\deepseek-test-1c\scripts\run-deepseek-test.ps1','-PromptFile','<промт.md>','-WorkDir','<полный путь>' -WindowStyle Hidden -PassThru
+
+# ревью: материалы (diff.txt, context.md, _prompt.md) готовит Claude по SKILL.md
+powershell -NoProfile -ExecutionPolicy Bypass -File skills\deepseek-review-1c\scripts\run-deepseek-review.ps1 `
+  -WorkDir "<workdir>" -PromptFile "<workdir>\_prompt.md" -Effort high
+```
+
+- Путь к 1c-testpilot раннер берёт из `-TestpilotExe`/`-TestpilotEnv`, переменных `TESTPILOT_EXE`/`TESTPILOT_ENV`,
+  секции `[mcp_servers.1c-testpilot]` в `~/.codex/config.toml` или `%USERPROFILE%\.local\bin\1c-testpilot.exe`.
+- Модель видит инструменты как `mcp__1c-testpilot__tc_*`, **скриншотов не видит** — только текст; в промте давать
+  точные имена команд и колонок. Шаблон и проверенный пример промта — в `skills/deepseek-test-1c/docs/`.
+- Ревью идёт с `--permission-mode read-only`: DeepSeek читает исходники по абсолютным путям (в том числе соседние
+  объекты и спеки), запись на диск запрещена песочницей. Ответ раннер сохраняет в `_review.md`; что модель
+  читала — в `_events.jsonl`. Небольшая правка — 2–10 минут.
+- `NO ANSWER` / `ACCOUNT_SIGN_IN_REQUIRED` — вход в аккаунт слетел: войти в приложении DeepSeek Harness.
+- Раннеры — только ASCII, промт подаётся через stdin из файла (кириллица не ломается), журналы — UTF-8.
+
 ## ibcmd-1c — загрузка и выгрузка без Конфигуратора
 
 ```powershell
@@ -182,6 +219,14 @@ skills/codex-review-1c/
   SKILL.md                         — инструкция для Claude Code (режимы edt и offline)
   scripts/codex-review.ps1         — раннер Codex для ревью (read-only, сторож по времени)
   scripts/edt-resolve.mjs          — резолвер пути из дерева EDT в папки объектов
+skills/deepseek-test-1c/
+  SKILL.md                         — инструкция для Claude Code
+  scripts/run-deepseek-test.ps1    — раннер DeepSeek Harness для тестирования (патч: аккаунт, модель, MCP 1c-testpilot)
+  scripts/preamble.md              — преамбула, дописываемая к любому промту тестирования
+  docs/prompt-template.md          — шаблон промта; docs/example-smoke.md — проверенный smoke-промт
+skills/deepseek-review-1c/
+  SKILL.md                         — инструкция для Claude Code (diff из git, context.md, журнал review.md)
+  scripts/run-deepseek-review.ps1  — раннер DeepSeek Harness для ревью (read-only, сторож по времени)
 skills/ibcmd-1c/
   SKILL.md                         — инструкция для Claude Code
   scripts/ibcmd-load.ps1           — частичный/полный импорт из XML + config apply (резервная копия, -Verify, -WhatIf)
